@@ -132,8 +132,26 @@ on a local Postgres (PGlite) and keeps its data in `apps/web/.data`. Delete that
 Screens: Members, Record payment (price, discount, credit), Move credit, Import from Excel, Payments report
 (+ download for Excel), Closed days (message everyone, optionally extend), Messages (the WhatsApp queue), Settings (owner only).
 
-Not wired yet in the app: the door sync agent and WhatsApp sending (their code and tests are in `packages/`),
-and real login (Supabase Auth).
+Not wired yet in the app: the door sync agent and WhatsApp sending (their code and tests are in `packages/`).
+For the real database and real logins, see the next section.
+
+## Run the staff app on the live Supabase project
+
+The same app switches to live mode when `DATABASE_URL` is set: it uses the real Supabase database and
+Supabase Auth (email and password). Every page runs as the signed-in staff member, so the same row-level
+security as the demo keeps each gym's staff inside their own gym.
+
+1. In the Supabase SQL editor, run `supabase/schema.sql`, then fill in and run `supabase/live-setup.sql`
+   (it explains how to create the staff logins first).
+2. In `apps/web/.env.local` (never committed) set:
+   - `DATABASE_URL`: Supabase > Connect > *Transaction pooler* (port 6543), with your database password.
+     If you don't have the password, reset it in Project Settings > Database.
+   - `SUPABASE_URL`: `https://YOUR-PROJECT.supabase.co`
+   - `SUPABASE_PUBLISHABLE_KEY`: Project Settings > API Keys > publishable key.
+3. `npm run web` and sign in with one of the staff emails.
+
+Staff stay signed in: the app renews the Supabase session in the background (`src/middleware.ts`).
+An account that exists in Supabase Auth but is not in the `staff` table cannot sign in.
 
 ## WhatsApp sender (needs Supabase + Meta, not in the demo)
 

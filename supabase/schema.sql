@@ -128,7 +128,7 @@ $$;
 
 -- employee_no: next free number in the gym, unless one is given.
 create or replace function members_set_employee_no() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = public as $$
 begin
   if new.employee_no is null or new.employee_no = 0 then
     select coalesce(max(employee_no), 0) + 1 into new.employee_no from members where gym_id = new.gym_id;
@@ -193,7 +193,7 @@ create trigger members_door_delete before delete on members
 -- member is still pending/running. Otherwise a retried old job could land after a newer one and put
 -- a stale end date on the door. It also makes a face upload wait for its member's create job.
 create or replace function claim_device_jobs(p_gym uuid, p_limit integer default 20)
-returns setof device_jobs language sql as $$
+returns setof device_jobs language sql set search_path = public as $$
   update device_jobs d
      set status = 'running', attempts = d.attempts + 1, locked_at = now()
    where d.id in (
@@ -217,7 +217,7 @@ $$;
 
 -- Everyone whose subscription covers `p_closed_on` gets `p_days` extra days. Returns how many.
 create or replace function apply_closure(p_gym uuid, p_closed_on date, p_days integer) returns integer
-language plpgsql as $$
+language plpgsql set search_path = public as $$
 declare n integer;
 begin
   if p_days < 1 then
@@ -304,7 +304,7 @@ end $$;
 -- The sender (service_role) claims pending messages. Same safety as the door queue: `skip locked`, and a message
 -- stuck in 'running' for 5 minutes (sender crashed) is handed out again. The attempt is counted on claim.
 create or replace function claim_notifications(p_gym uuid, p_limit integer default 20)
-returns setof notifications language sql as $$
+returns setof notifications language sql set search_path = public as $$
   update notifications n
      set status = 'pending', attempts = n.attempts + 1, locked_at = now()
    where n.id in (
@@ -320,7 +320,7 @@ $$;
 
 -- Delivery receipts from WhatsApp can arrive out of order (read before delivered). Never move backwards.
 create or replace function apply_message_status(p_wa_message_id text, p_status text, p_error text default null) returns integer
-language plpgsql as $$
+language plpgsql set search_path = public as $$
 declare n integer;
 begin
   -- rank: pending 0 < sent 1 < failed 1.5 < delivered 2 < read 3
@@ -487,3 +487,11 @@ create policy closures_staff on closures for all using (is_gym_staff(gym_id)) wi
 -- Only the agent (service_role) may claim jobs. Supabase grants execute to anon/authenticated by default, so revoke explicitly.
 revoke execute on function claim_device_jobs(uuid, integer) from public, anon, authenticated;
 grant execute on function claim_device_jobs(uuid, integer) to service_role;
+
+-- Supabase exposes every function in `public` through its API, and grants it to anon and authenticated by default.
+-- Trigger functions only ever run from their triggers, and apply_closure only from close_gym.
+revoke execute on function members_set_employee_no(), payments_enqueue_door_sync(), members_enqueue_face(),
+  members_enqueue_delete(), payments_queue_receipt(), apply_closure(uuid, date, integer) from public, anon, authenticated;
+-- The RLS policies call is_gym_staff as the signed-in user. Signed-out visitors have no use for it.
+revoke execute on function is_gym_staff(uuid) from public, anon;
+grant execute on function is_gym_staff(uuid) to authenticated, service_role;

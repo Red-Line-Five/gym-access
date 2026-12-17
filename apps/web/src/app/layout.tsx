@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { getSession } from "@/lib/session.ts";
+import { LIVE } from "@/lib/mode.ts";
 import { logout } from "./actions.ts";
 import "./globals.css";
 
@@ -14,7 +15,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
       <body>
         <header className="top">
           <strong className="brand">Gym Access</strong>
-          <span className="muted">Cedars Fitness (demo data)</span>
+          <span className="muted">{s ? s.gymName : LIVE ? "" : "Demo"}</span>
           {s && (
             <nav>
               <Link href="/members">Members</Link>

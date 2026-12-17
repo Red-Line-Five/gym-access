@@ -439,3 +439,17 @@ test("delivery receipts never move a message backwards, even when they arrive ou
   assert.deepEqual(f, { status: "failed", error: "131026 undeliverable" });
   assert.equal(Number((await rows<{ n: number }>("select apply_message_status('unknown-id', 'read') as n"))[0].n), 0);
 });
+
+test("the API cannot reach internal functions: apply_closure for staff, is_gym_staff for signed-out visitors", async () => {
+  await asStaff(STAFF_A, async () => {
+    await assert.rejects(rows("select apply_closure($1, '2026-12-30', 1)", [GYM_A]), /permission denied/);
+    // RLS still works for staff, because they keep execute on is_gym_staff
+    assert.ok((await rows("select id from members")).length > 0);
+  });
+  await db.exec("set role anon");
+  try {
+    await assert.rejects(rows("select is_gym_staff($1)", [GYM_A]), /permission denied/);
+  } finally {
+    await db.exec("reset role");
+  }
+});
