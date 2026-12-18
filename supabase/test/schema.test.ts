@@ -453,3 +453,29 @@ test("the API cannot reach internal functions: apply_closure for staff, is_gym_s
     await db.exec("reset role");
   }
 });
+
+test("a photo taken before the first payment goes to the door with that payment, after the member is created", async () => {
+  await db.exec(`insert into members (id, gym_id, full_name, phone, face_path)
+    values ('50000000-0000-0000-0000-000000000001', '${GYM_A}', 'Photo First', '71999888', null)`);
+  await db.exec("update members set face_path = 'gym-a/photo-first.jpg' where id = '50000000-0000-0000-0000-000000000001'");
+  const before = await rows("select 1 from device_jobs where member_id = '50000000-0000-0000-0000-000000000001'");
+  assert.equal(before.length, 0, "no door job for a member who is not on the door yet");
+  await db.exec(`insert into payments (gym_id, member_id, amount, paid_on, period_start, period_end)
+    values ('${GYM_A}', '50000000-0000-0000-0000-000000000001', 60, '2026-12-01', '2026-12-01', '2026-12-31')`);
+  const jobs = await rows<{ action: string }>("select action from device_jobs where member_id = '50000000-0000-0000-0000-000000000001' order by seq");
+  assert.deepEqual(jobs.map((j) => j.action), ["upsert_user", "upload_face"]);
+  // a second payment does not upload the same photo again
+  await db.exec(`insert into payments (gym_id, member_id, amount, paid_on, period_start, period_end)
+    values ('${GYM_A}', '50000000-0000-0000-0000-000000000001', 60, '2027-01-01', '2027-01-01', '2027-01-31')`);
+  const after = await rows<{ action: string }>("select action from device_jobs where member_id = '50000000-0000-0000-0000-000000000001' order by seq");
+  assert.deepEqual(after.map((j) => j.action), ["upsert_user", "upload_face", "upsert_user"]);
+});
+
+test("renaming a member who is on the door updates the door", async () => {
+  await db.exec("update members set full_name = 'Photo Later' where id = '50000000-0000-0000-0000-000000000001'");
+  const [job] = await rows<{ action: string; payload: Record<string, string> }>(
+    "select action, payload from device_jobs where member_id = '50000000-0000-0000-0000-000000000001' order by seq desc limit 1");
+  assert.equal(job.action, "upsert_user");
+  assert.equal(job.payload.name, "Photo Later");
+  assert.equal(job.payload.endDate, "2027-01-31");
+});

@@ -2,12 +2,15 @@ import { redirect } from "next/navigation";
 import { requireSession, withGym } from "@/lib/session.ts";
 import { saveSettings } from "../actions.ts";
 import { ll, usd } from "@/lib/format.ts";
+import { LIVE } from "@/lib/mode.ts";
+import { addStaff, removeStaff } from "./actions.ts";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ done?: string; error?: string }> }) {
   const sp = await searchParams;
   const s = await requireSession();
   if (s.role !== "owner") redirect("/members");
   const gym = await withGym(s, async (_q, g) => g);
+  const staff = LIVE ? await (await import("@/lib/service.ts")).listStaff(s.gymId) : [];
   return (
     <div className="stack" style={{ maxWidth: 760 }}>
       <h1>Prices and exchange rate</h1>
@@ -32,6 +35,34 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="card stack">
+        <strong>Staff logins</strong>
+        {!LIVE && <div className="muted">In the live version the owner adds and removes reception logins here.</div>}
+        {LIVE && (
+          <>
+            <table>
+              <thead><tr><th>Email</th><th>Role</th><th></th></tr></thead>
+              <tbody>
+                {staff.map((u) => (
+                  <tr key={u.user_id}>
+                    <td>{u.email ?? <span className="muted">unknown</span>}</td>
+                    <td>{u.role === "owner" ? "Owner" : "Reception"}</td>
+                    <td style={{ textAlign: "right" }}>
+                      {u.role === "employee" && <form action={removeStaff.bind(null, u.user_id)}><button className="link">Remove</button></form>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <form action={addStaff} className="row" style={{ alignItems: "flex-end" }}>
+              <div><label htmlFor="email">New employee email</label><div><input id="email" name="email" type="email" required style={{ marginTop: 6, width: 260 }} /></div></div>
+              <div><label htmlFor="password">Password</label><div><input id="password" name="password" type="text" minLength={8} required autoComplete="off" style={{ marginTop: 6 }} /></div></div>
+              <button className="primary">Add employee</button>
+            </form>
+            <div className="muted">The employee signs in with this email and password. Removing them stops their access at once.</div>
+          </>
+        )}
       </div>
     </div>
   );
