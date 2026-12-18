@@ -17,8 +17,12 @@ export async function GET(req: Request): Promise<Response> {
 
   const token = process.env.WA_TOKEN;
   const started = Date.now();
+  const gyms = await gymsForSchedule();
   const results: GymResult[] = [];
-  for (const g of await gymsForSchedule()) {
+  for (const [i, g] of gyms.entries()) {
+    // Each gym gets a fair share of the time left, so one gym's long queue never stops the others being sent.
+    const share = Math.max(3_000, (45_000 - (Date.now() - started)) / (gyms.length - i));
+    const gymStarted = Date.now();
     const r: GymResult = { gym: g.name, reminders: 0, sent: 0, retry: 0, failed: 0 };
     try {
       r.reminders = await queueReminders(g.id);
@@ -27,8 +31,8 @@ export async function GET(req: Request): Promise<Response> {
       } else {
         const wa = new WhatsAppClient({ phoneNumberId: g.whatsapp_phone_number_id, accessToken: token });
         const store = messageStore(g.id);
-        // Batches of 20 until the queue is empty or the time is nearly up.
-        while (Date.now() - started < 45_000) {
+        // Batches of 20 until the queue is empty or this gym's share of the time is used.
+        while (Date.now() - gymStarted < share) {
           const s = await processMessages(store, wa);
           r.sent += s.sent; r.retry += s.retry; r.failed += s.failed;
           if (s.haltedOnBadToken) { r.note = "WhatsApp rejected the token (WA_TOKEN expired or wrong)"; break; }

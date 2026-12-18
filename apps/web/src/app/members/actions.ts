@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireSession, withGym } from "@/lib/session.ts";
 import { checkPhone } from "@/lib/phone.ts";
-import { MAX_FACE_BYTES, isJpeg, saveFace } from "@/lib/faces.ts";
+import { MAX_FACE_BYTES, isJpeg, removeFace, saveFace } from "@/lib/faces.ts";
 
 function back(path: string, kind: "done" | "error", message: string): never {
   redirect(`${path}?${kind}=${encodeURIComponent(message)}`);
@@ -77,12 +77,14 @@ export async function saveFacePhoto(id: string, fd: FormData): Promise<void> {
   try {
     message = await withGym(s, async (q, gym) => {
       // RLS: this only finds members of the signed-in staff member's own gym.
-      const [m] = await q<{ full_name: string; paid: boolean }>(
-        "select m.full_name, exists (select 1 from payments p where p.member_id = m.id) as paid from members m where m.id = $1", [id]);
+      const [m] = await q<{ full_name: string; paid: boolean; face_path: string | null }>(
+        "select m.full_name, m.face_path, exists (select 1 from payments p where p.member_id = m.id) as paid from members m where m.id = $1", [id]);
       if (!m) throw new Error("Member not found");
       const facePath = `${gym.id}/${id}-${Date.now()}.jpg`;
       await saveFace(facePath, bytes);
       await q("update members set face_path = $1 where id = $2", [facePath, id]);
+      // The door keeps only the new photo, so the old file is not needed. A failed clean-up does not undo the save.
+      if (m.face_path && m.face_path !== facePath) await removeFace(m.face_path).catch(() => undefined);
       return m.paid
         ? `Photo saved for ${m.full_name}. It goes to the door within a minute.`
         : `Photo saved for ${m.full_name}. It goes to the door with the first payment.`;

@@ -36,6 +36,11 @@ export async function putFace(path: string, jpeg: Uint8Array): Promise<void> {
   }), "Saving the photo");
 }
 
+export async function deleteFace(path: string): Promise<void> {
+  const res = await call(`/storage/v1/object/${BUCKET}/${path}`, { method: "DELETE" });
+  if (!res.ok && res.status !== 400 && res.status !== 404) await ok(res, "Deleting the old photo");
+}
+
 export async function getFace(path: string): Promise<Uint8Array | null> {
   const res = await call(`/storage/v1/object/${BUCKET}/${path}`);
   if (res.status === 400 || res.status === 404) return null;
