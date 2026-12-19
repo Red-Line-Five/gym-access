@@ -6,7 +6,7 @@ import { dmy, usd } from "@/lib/format.ts";
 import { todayIn } from "@gym/core";
 import PayForm from "./PayForm.tsx";
 
-export default async function Pay({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+export default async function Pay({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; done?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
   const s = await requireSession();
@@ -23,6 +23,7 @@ export default async function Pay({ params, searchParams }: { params: Promise<{ 
       <div><Link href="/members">&larr; Members</Link></div>
       <h1>Record payment</h1>
       <p className="muted" style={{ margin: 0 }}>{usd(gym.price_usd)} a month · $1 = {gym.lbp_rate.toLocaleString("en-US")} LL</p>
+      {sp.done && <div className="flash">{sp.done}</div>}
       {sp.error && <div className="flash err">{sp.error}</div>}
       <div className="card row" style={{ justifyContent: "space-between" }}>
         <div>
