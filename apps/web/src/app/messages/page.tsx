@@ -1,5 +1,6 @@
 import { requireSession, withGym } from "@/lib/session.ts";
 import { demoSendPending, runReminders } from "../actions.ts";
+import { LIVE } from "@/lib/mode.ts";
 
 const KIND: Record<string, string> = { payment_received: "Payment receipt", subscription_expiring: "Ending soon", gym_closed: "Gym closed" };
 const TONE: Record<string, string> = { pending: "warn", sent: "ok", delivered: "ok", read: "ok", failed: "bad" };
@@ -19,8 +20,14 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       {sp.done && <div className="flash">{sp.done}</div>}
       <div className="row">
         <form action={runReminders}><button>Queue reminders now</button></form>
-        <form action={demoSendPending}><button disabled={pending === 0}>Demo: mark {pending} pending as sent</button></form>
-        <span className="muted">In the live version a worker sends the queue through WhatsApp Business every minute. In this demo nothing leaves your PC.</span>
+        {LIVE ? (
+          <span className="muted">{pending} waiting. The WhatsApp sender sends them through WhatsApp Business every few seconds while it runs.</span>
+        ) : (
+          <>
+            <form action={demoSendPending}><button disabled={pending === 0}>Demo: mark {pending} pending as sent</button></form>
+            <span className="muted">In the live version a worker sends the queue through WhatsApp Business every minute. In this demo nothing leaves your PC.</span>
+          </>
+        )}
       </div>
       <div className="card scroll" style={{ padding: 0 }}>
         <table>

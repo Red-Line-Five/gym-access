@@ -3,13 +3,14 @@ import { requireSession, withGym } from "@/lib/session.ts";
 import { dmy, usd } from "@/lib/format.ts";
 import { todayIn, addDays } from "@gym/core";
 
-interface Row { id: string; full_name: string; phone: string | null; employee_no: number; end_date: string | null; credit_usd: string }
+interface Row { id: string; full_name: string; phone: string | null; employee_no: number; end_date: string | null; credit_usd: string; has_face: boolean }
 
 export default async function Members({ searchParams }: { searchParams: Promise<{ q?: string; done?: string }> }) {
   const sp = await searchParams;
   const s = await requireSession();
   const rows = await withGym(s, (q) =>
-    q<Row>("select id, full_name, phone, employee_no, end_date::text, credit_usd from member_status order by full_name"));
+    q<Row>(`select s.id, s.full_name, s.phone, s.employee_no, s.end_date::text, s.credit_usd, m.face_path is not null as has_face
+               from member_status s join members m on m.id = s.id order by s.full_name`));
   const today = todayIn("Asia/Beirut");
   const soon = addDays(today, 2);
   const term = (sp.q ?? "").toLowerCase();
@@ -20,7 +21,10 @@ export default async function Members({ searchParams }: { searchParams: Promise<
   return (
     <div className="stack">
       {sp.done && <div className="flash">{sp.done}</div>}
-      <h1>Members</h1>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h1>Members</h1>
+        <Link className="btn primary" href="/members/new">Add member</Link>
+      </div>
       <div className="cards">
         <div className="card"><div className="muted">Active now</div><div className="big">{active}</div></div>
         <div className="card"><div className="muted">Ending in 2 days</div><div className="big">{expiring}</div></div>
@@ -32,7 +36,7 @@ export default async function Members({ searchParams }: { searchParams: Promise<
       </form>
       <div className="card scroll" style={{ padding: 0 }}>
         <table>
-          <thead><tr><th>Name</th><th>Phone</th><th>Status</th><th>Ends</th><th>Credit</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Phone</th><th>Status</th><th>Ends</th><th>Credit</th><th>Photo</th><th></th></tr></thead>
           <tbody>
             {list.map((r) => {
               const credit = Number(r.credit_usd);
@@ -44,11 +48,15 @@ export default async function Members({ searchParams }: { searchParams: Promise<
                   <td><span className={`pill ${status[1]}`}>{status[0]}</span></td>
                   <td className="num">{dmy(r.end_date)}</td>
                   <td className="num">{credit > 0 ? <span className="pill ok">{usd(credit)}</span> : <span className="muted">-</span>}</td>
-                  <td style={{ textAlign: "right" }}><Link className="btn primary" href={`/members/${r.id}/pay`}>Record payment</Link></td>
+                  <td>{r.has_face ? <span className="pill ok">Yes</span> : <Link className="pill warn" href={`/members/${r.id}/face`}>Take photo</Link>}</td>
+                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                    <Link className="btn" href={`/members/${r.id}/edit`}>Edit</Link>{" "}
+                    <Link className="btn primary" href={`/members/${r.id}/pay`}>Record payment</Link>
+                  </td>
                 </tr>
               );
             })}
-            {list.length === 0 && <tr><td colSpan={6} className="muted">No members match.</td></tr>}
+            {list.length === 0 && <tr><td colSpan={7} className="muted">No members match.</td></tr>}
           </tbody>
         </table>
       </div>

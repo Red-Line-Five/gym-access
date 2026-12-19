@@ -2,18 +2,45 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { USERS, demoMarkSent } from "@/lib/db.ts";
-import { requireSession, withGym } from "@/lib/session.ts";
+import { demoMarkSent } from "@/lib/db.ts";
+import { USERS } from "@/lib/demo-users.ts";
+import { LIVE } from "@/lib/mode.ts";
+import { ACCESS_COOKIE, REFRESH_COOKIE, REFRESH_MAX_AGE, cookieOptions, signInWithPassword, signOut, userFromToken } from "@/lib/auth.ts";
+import { requireSession, staffLink, withGym } from "@/lib/session.ts";
 import { usd } from "@/lib/format.ts";
 
 export async function login(formData: FormData): Promise<void> {
-  const who = formData.get("who") === "owner" ? USERS.owner : USERS.employee;
-  (await cookies()).set("uid", who.id, { httpOnly: true, sameSite: "lax", path: "/" });
+  const jar = await cookies();
+  if (!LIVE) {
+    const who = formData.get("who") === "owner" ? USERS.owner : USERS.employee;
+    jar.set("uid", who.id, { httpOnly: true, sameSite: "lax", path: "/" });
+    redirect("/members");
+  }
+  const email = String(formData.get("email") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+  if (!email || !password) back("/login", "error", "Enter your email and password");
+  const t = await signInWithPassword(email, password);
+  if ("error" in t) back("/login", "error", t.error === "Invalid login credentials" ? "Wrong email or password" : t.error);
+  const user = await userFromToken(t.access_token);
+  if (!user || !(await staffLink(user.id))) {
+    await signOut(t.access_token);
+    back("/login", "error", "This account is not linked to a gym yet. Ask the owner to add you.");
+  }
+  jar.set(ACCESS_COOKIE, t.access_token, cookieOptions(t.expires_in));
+  jar.set(REFRESH_COOKIE, t.refresh_token, cookieOptions(REFRESH_MAX_AGE));
   redirect("/members");
 }
 
 export async function logout(): Promise<void> {
-  (await cookies()).delete("uid");
+  const jar = await cookies();
+  if (LIVE) {
+    const token = jar.get(ACCESS_COOKIE)?.value;
+    if (token) await signOut(token);
+    jar.delete(ACCESS_COOKIE);
+    jar.delete(REFRESH_COOKIE);
+  } else {
+    jar.delete("uid");
+  }
   redirect("/login");
 }
 
@@ -111,6 +138,7 @@ export async function runReminders(): Promise<void> {
 }
 
 export async function demoSendPending(): Promise<void> {
+  if (LIVE) back("/messages", "done", "In live mode the WhatsApp sender sends the queue");
   const s = await requireSession();
   const ids = await withGym(s, async (q) => (await q<{ id: string }>("select id from notifications where status = 'pending'")).map((r) => r.id));
   await demoMarkSent(ids);

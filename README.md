@@ -132,8 +132,54 @@ on a local Postgres (PGlite) and keeps its data in `apps/web/.data`. Delete that
 Screens: Members, Record payment (price, discount, credit), Move credit, Import from Excel, Payments report
 (+ download for Excel), Closed days (message everyone, optionally extend), Messages (the WhatsApp queue), Settings (owner only).
 
-Not wired yet in the app: the door sync agent and WhatsApp sending (their code and tests are in `packages/`),
-and real login (Supabase Auth).
+Not wired yet in the app: the door sync agent and WhatsApp sending (their code and tests are in `packages/`).
+For the real database and real logins, see the next section.
+
+## Run the staff app on the live Supabase project
+
+The same app switches to live mode when `DATABASE_URL` is set: it uses the real Supabase database and
+Supabase Auth (email and password). Every page runs as the signed-in staff member, so the same row-level
+security as the demo keeps each gym's staff inside their own gym.
+
+1. In the Supabase SQL editor, run `supabase/schema.sql`, then fill in and run `supabase/live-setup.sql`
+   (it explains how to create the staff logins first).
+2. In `apps/web/.env.local` (never committed) set:
+   - `DATABASE_URL`: Supabase > Connect > *Transaction pooler* (port 6543), with your database password.
+     If you don't have the password, reset it in Project Settings > Database.
+   - `SUPABASE_URL`: `https://YOUR-PROJECT.supabase.co`
+   - `SUPABASE_PUBLISHABLE_KEY`: Project Settings > API Keys > publishable key.
+3. `npm run web` and sign in with one of the staff emails.
+
+Staff stay signed in: the app renews the Supabase session in the background (`src/middleware.ts`).
+An account that exists in Supabase Auth but is not in the `staff` table cannot sign in.
+
+## Day-to-day screens
+
+- **Members**: add one member, edit the name or number, remove a member (they come off the door), and take the
+  door photo with the PC's webcam (or pick a file). The photo is shrunk to a JPEG under 200 KB in the browser.
+  A photo taken before the first payment goes to the door together with that payment.
+- **Settings** (owner): prices, exchange rate, and the reception logins (add with email and password, remove).
+
+## Put it online for a gym
+
+1. **Supabase**: one project for all your gyms. Run `supabase/schema.sql`, then `supabase/live-setup.sql` once per gym.
+   Set the gym's WhatsApp number: `update gyms set whatsapp_phone_number_id = '...' where name = '...';`
+2. **Vercel**: import the repo, set *Root Directory* to `apps/web`, and add these environment variables:
+   `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_KEY`, `WA_TOKEN`, `WA_APP_SECRET`,
+   `WA_VERIFY_TOKEN`, `CRON_SECRET`. All of them stay on the server.
+3. **Meta**: WhatsApp > Configuration > Webhook: `https://YOUR-APP.vercel.app/api/whatsapp/webhook` with your
+   `WA_VERIFY_TOKEN`, and subscribe to *messages*. Delivery results then show in the Messages screen.
+4. **Schedule**: `apps/web/vercel.json` runs `/api/cron/tick` every morning (reminders, then sending). For receipts
+   within a minute, also run `supabase/schedule.sql` once.
+5. **At the gym**: on the PC next to the door terminal, fill `.env` (door login, `SUPABASE_URL`,
+   `SUPABASE_SERVICE_KEY`, `GYM_ID`) and install the agent as a Windows service so it starts with the PC:
+   ```
+   nssm install gym-access-agent "C:\Program Files\nodejs\node.exe" --env-file=.env packages\agent\src\main.ts
+   nssm set gym-access-agent AppDirectory C:\gym-access
+   nssm start gym-access-agent
+   ```
+
+Before the first gym: run the two smoke tests at the top of this file on the real door and the real Meta account.
 
 ## WhatsApp sender (needs Supabase + Meta, not in the demo)
 
